@@ -1,0 +1,754 @@
+<script>
+  // Global State
+  let currentView = "overview";
+  let charts = {};
+  let isAdminAuthenticated = false; // เพิ่มสถานะการล็อกอิน
+
+  document.addEventListener("DOMContentLoaded", () => {
+    // เริ่มต้นที่หน้าภาพรวมเพื่อให้แสดงผล display: block ทันที
+    switchDashboardView("overview");
+  });
+
+  // ==========================================
+  // SPA NAVIGATION & DATA FETCHING
+  // ==========================================
+  function switchDashboardView(viewName) {
+    if (viewName === "admin") {
+      // ซ่อนฟิลเตอร์และข้อมูลส่วนหัวทันทีที่คลิก โดยใช้ Class ของ Bootstrap
+      const filterGroup = document.getElementById("filter-group");
+      if (filterGroup.classList.contains("d-flex")) {
+        filterGroup.classList.replace("d-flex", "d-none");
+      }
+      document.getElementById("last-update").style.visibility = "hidden";
+
+      if (!isAdminAuthenticated) {
+        const modal = new bootstrap.Modal(document.getElementById('passwordModal'));
+        document.getElementById('adminPasswordInput').value = '';
+        document.getElementById('passwordError').classList.add('d-none');
+        modal.show();
+        
+        // ให้กด Enter ได้และ Focus ทันทีที่ Modal แสดง
+        const input = document.getElementById('adminPasswordInput');
+        input.onkeydown = (e) => { 
+          if(e.key === 'Enter') {
+            e.preventDefault();
+            submitAdminPassword(); 
+          }
+        };
+        
+        document.getElementById('passwordModal').addEventListener('shown.bs.modal', () => {
+          input.focus();
+        }, { once: true });
+        return;
+      }
+      
+      currentView = viewName;
+      document.getElementById("dashboard-content").style.display = "none";
+      document.getElementById("icd-view").style.display = "none"; // กันเหนียว
+      document.getElementById("admin-view").style.display = "block";
+      updateSidebarUI(viewName);
+      return;
+    }
+
+    if (viewName === "icd") {
+      currentView = viewName;
+      document.getElementById("dashboard-content").style.display = "none";
+      document.getElementById("admin-view").style.display = "none";
+      document.getElementById("icd-view").style.display = "block";
+      
+      const filterGroup = document.getElementById("filter-group");
+      if (filterGroup.classList.contains("d-none")) {
+        filterGroup.classList.replace("d-none", "d-flex");
+      }
+      
+      document.getElementById("last-update").style.visibility = "visible";
+      updateSidebarUI(viewName);
+      loadDashboardData();
+      return;
+    }
+
+    currentView = viewName;
+    document.getElementById("icd-view").style.display = "none";
+    document.getElementById("admin-view").style.display = "none";
+    document.getElementById("dashboard-content").style.display = "block";
+    
+    const filterGroup = document.getElementById("filter-group");
+    if (filterGroup.classList.contains("d-none")) {
+      filterGroup.classList.replace("d-none", "d-flex");
+    }
+    
+    document.getElementById("last-update").style.visibility = "visible";
+
+    updateSidebarUI(viewName);
+    loadDashboardData();
+  }
+
+  function updateSidebarUI(tabId) {
+    document.querySelectorAll(".nav-link").forEach((el) => {
+      el.classList.remove("active", "text-white");
+      el.classList.add("text-white", "opacity-75");
+    });
+
+    const activeMenu = document.getElementById("menu-" + tabId);
+    if (activeMenu) {
+      activeMenu.classList.remove("opacity-75");
+      activeMenu.classList.add("active");
+    }
+
+    const titles = {
+      overview: "ภาพรวมการเงิน IPD",
+      group: "วิเคราะห์ตามกลุ่มงาน",
+      ward: "วิเคราะห์ตามวอร์ด",
+      right: "วิเคราะห์ตามสิทธิ",
+      icd: "วิเคราะห์ตามรหัสโรค (ICD)",
+      admin: "ระบบจัดการข้อมูล (Administrator)",
+    };
+    document.getElementById("page-title").innerText =
+      titles[tabId] || "Dashboard";
+  }
+
+  function toggleSidebar() {
+    const sidebar = document.getElementById("sidebar");
+    const backdrop = document.querySelector(".sidebar-backdrop");
+    if (sidebar) sidebar.classList.toggle("show");
+    if (backdrop) backdrop.classList.toggle("show");
+  }
+
+  function loadDashboardData() {
+    if (currentView === "admin") return;
+
+    const filters = {
+      year: document.getElementById("filterYear")
+        ? document.getElementById("filterYear").value
+        : "",
+      month: document.getElementById("filterMonth")
+        ? document.getElementById("filterMonth").value
+        : "",
+    };
+
+    // Show loading overlay
+    const overlay = document.getElementById("loading-overlay");
+    if (overlay) overlay.style.display = "flex";
+
+    if (currentView === "icd") {
+      google.script.run
+        .withSuccessHandler((res) => {
+          if (overlay) overlay.style.display = "none"; // ปิด Loading ทันที
+          renderICDDashboard(res);
+        })
+        .withFailureHandler((err) => {
+          if (overlay) overlay.style.display = "none";
+          alert("เกิดข้อผิดพลาดจาก Server: " + err.message);
+        })
+        .getIPDICDDashboard(filters);
+      return;
+    }
+
+    // Dynamically call correct backend function based on view
+    let fnName =
+      "getIPD" +
+      currentView.charAt(0).toUpperCase() +
+      currentView.slice(1) +
+      "Dashboard";
+
+    google.script.run
+      .withSuccessHandler(onDataLoaded)
+      .withFailureHandler(onError)
+      [fnName](filters);
+  }
+
+  function onDataLoaded(data) {
+    if (!data) {
+      onError({ message: "ไม่ได้รับข้อมูลจากระบบ" });
+      return;
+    }
+
+    // Hide loading overlay
+    const overlay = document.getElementById("loading-overlay");
+    if (overlay) overlay.style.display = "none";
+
+    updateKPIs(data.kpi);
+    populateFilters(data.filterOptions);
+
+    // อัปเดตเวลาประมวลผลล่าสุด
+    if (data.lastUpdate) {
+      document.getElementById("last-update").innerText =
+        "ข้อมูลล่าสุด ณ วันที่: " + data.lastUpdate;
+    }
+
+    // Render Charts dynamically based on backend payload
+    renderGenericChart("chart1", data.chart1);
+    renderGenericChart("chart2", data.chart2);
+    renderGenericChart("chart3", data.chart3);
+    renderGenericChart("chart4", data.chart4);
+    renderTrendChart("trendChart", data.trendChart);
+
+    // Render Average ADJRW Chart
+    if (
+      data.table &&
+      data.table.rows &&
+      (currentView === "ward" || currentView === "group")
+    ) {
+      let avgIdx = currentView === "ward" ? 8 : 7;
+
+      // Sort data for chart by average value descending
+      let sortedData = [...data.table.rows]
+        .sort((a, b) => b[avgIdx] - a[avgIdx])
+        .slice(0, 15);
+
+      let chartData = {
+        title:
+          "Top 15 ADJRW เฉลี่ยต่อเคส (ราย" +
+          (currentView === "ward" ? "วอร์ด" : "กลุ่มงาน") +
+          ")",
+        icon: "fa-divide text-primary",
+        type: "bar",
+        labels: sortedData.map((r) => r[1]),
+        datasets: [
+          {
+            label: "ADJRW เฉลี่ย",
+            data: sortedData.map((r) => r[avgIdx]),
+            backgroundColor: "rgba(13, 110, 253, 0.7)",
+            borderColor: "rgba(13, 110, 253, 1)",
+            borderWidth: 1,
+          },
+        ],
+      };
+      renderGenericChart("chart-adj-avg", chartData);
+      document.getElementById(
+        "chart-adj-avg-title",
+      ).parentElement.parentElement.parentElement.parentElement.style.display =
+        "block";
+    } else {
+      const avgChartRow = document.getElementById("chart-adj-avg-title");
+      if (avgChartRow)
+        avgChartRow.parentElement.parentElement.parentElement.parentElement.style.display =
+          "none";
+    }
+
+    // Render Drilldown Table
+    renderTable(data.table);
+  }
+
+  // ==========================================
+  // UI RENDERING
+  // ==========================================
+  function updateKPIs(kpi) {
+    if (!kpi) return;
+    const formatCurrency = (num) =>
+      Number(num || 0).toLocaleString("th-TH", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+    const formatNumber = (num) => Number(num || 0).toLocaleString("th-TH");
+
+    const ids = {
+      "kpi-cases": formatNumber(kpi.cases),
+      "kpi-expense": formatCurrency(kpi.expense),
+      "kpi-revenue": formatCurrency(kpi.revenue),
+      "kpi-comp": formatCurrency(kpi.compensation),
+      "kpi-self": formatCurrency(kpi.selfPay),
+      "kpi-gap": formatCurrency(kpi.gap),
+      "kpi-adj-sum": formatCurrency(kpi.sumAdjrw),
+      "kpi-adj-avg": formatCurrency(kpi.avgAdjrw),
+    };
+    for (let id in ids) {
+      const el = document.getElementById(id);
+      if (el) el.innerText = ids[id];
+    }
+  }
+
+  function populateFilters(options) {
+    if (!options) return;
+    const yearSelect = document.getElementById("filterYear");
+    const monthSelect = document.getElementById("filterMonth");
+    if (!yearSelect || !monthSelect) return;
+
+    const currentYear = yearSelect.value;
+    const currentMonth = monthSelect.value;
+
+    yearSelect.innerHTML = '<option value="">ทุกปีงบประมาณ</option>';
+    options.years.forEach((y) => {
+      yearSelect.innerHTML +=
+        '<option value="' +
+        y +
+        '" ' +
+        (y === currentYear ? "selected" : "") +
+        ">" +
+        y +
+        "</option>";
+    });
+
+    monthSelect.innerHTML = '<option value="">ทุกเดือน</option>';
+    options.months.forEach((m) => {
+      monthSelect.innerHTML +=
+        '<option value="' +
+        m +
+        '" ' +
+        (m === currentMonth ? "selected" : "") +
+        ">" +
+        m +
+        "</option>";
+    });
+  }
+
+  function renderTable(tableData) {
+    const thead = document.getElementById("table-header");
+    const tbody = document.getElementById("table-body");
+    if (!thead || !tbody) return;
+
+    thead.innerHTML = "";
+    tbody.innerHTML = "";
+
+    if (!tableData || !tableData.headers) return;
+
+    let headHtml = "";
+    tableData.headers.forEach((h, i) => {
+      let align = i > 1 ? "text-end" : "";
+      headHtml += `<th class="${align}">${h}</th>`;
+    });
+    thead.innerHTML = headHtml;
+
+    let bodyHtml = "";
+    tableData.rows.forEach((row) => {
+      let tr = '<tr class="table-row-hover">';
+      row.forEach((val, i) => {
+        let align = i > 1 ? "text-end" : "";
+        let type = tableData.types[i] || "str";
+        let formatted = val;
+
+        if (type === "num")
+          formatted = Number(val || 0).toLocaleString("th-TH");
+        else if (type === "cur")
+          formatted = Number(val || 0).toLocaleString("th-TH", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          });
+        else if (type === "pct") formatted = val;
+        else if (type === "num2")
+          formatted = Number(val || 0).toLocaleString("th-TH", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          });
+
+        tr += `<td class="${align}">${formatted}</td>`;
+      });
+      tr += "</tr>";
+      bodyHtml += tr; // เพิ่มบรรทัดนี้เพื่อรวมแถวเข้าด้วยกัน
+    });
+    tbody.innerHTML = bodyHtml;
+  }
+
+  // ==========================================
+  // CHART RENDERING
+  // ==========================================
+  function renderGenericChart(canvasId, chartData) {
+    if (charts[canvasId]) {
+      charts[canvasId].destroy();
+      delete charts[canvasId];
+    }
+    if (!chartData) return;
+
+    const titleEl = document.getElementById(canvasId + "-title");
+    if (titleEl && chartData.title) {
+      titleEl.innerHTML = `<i class="fas ${chartData.icon || "fa-chart-bar"} me-2"></i> ${chartData.title}`;
+    }
+
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return;
+
+    const ctx = canvas.getContext("2d");
+    let options = { responsive: true, maintainAspectRatio: false };
+
+    if (chartData.type === "doughnut" || chartData.type === "pie") {
+      options.plugins = { legend: { position: "right" } };
+    }
+
+    charts[canvasId] = new Chart(ctx, {
+      type: chartData.type,
+      data: {
+        labels: chartData.labels,
+        datasets: chartData.datasets,
+      },
+      options: options,
+    });
+  }
+
+  function renderTrendChart(canvasId, trendData) {
+    if (charts[canvasId]) {
+      charts[canvasId].destroy();
+      delete charts[canvasId];
+    }
+    if (!trendData) return;
+
+    const yearLabel = document.getElementById("filterYear")
+      ? document.getElementById("filterYear").value
+      : "ล่าสุด";
+    const titleEl = document.getElementById(canvasId + "-title");
+    if (titleEl) {
+      titleEl.innerHTML = `<i class="fas fa-chart-line me-2 text-primary"></i> กราฟแนวโน้มประจำปีงบ : <span class="text-primary">${yearLabel || "ทั้งหมด"}</span>`;
+    }
+
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return;
+
+    charts[canvasId] = new Chart(canvas.getContext("2d"), {
+      data: {
+        labels: trendData.labels,
+        datasets: [
+          {
+            type: "bar",
+            label: "เงินชดเชยรายเดือน",
+            data: trendData.compensation,
+            backgroundColor: "rgba(13, 202, 240, 0.6)",
+            borderRadius: 5,
+            order: 2,
+          },
+          {
+            type: "line",
+            label: "แนวโน้มรายรับ",
+            data: trendData.revenue,
+            borderColor: "rgba(13, 110, 253, 1)",
+            backgroundColor: "rgba(13, 110, 253, 0.1)",
+            borderWidth: 3,
+            tension: 0.4,
+            fill: true,
+            order: 1,
+          },
+        ],
+      },
+      options: { responsive: true, maintainAspectRatio: false },
+    });
+  }
+
+  function onError(err) {
+    document.getElementById("loading").innerHTML =
+      '<div class="alert alert-danger m-3">เกิดข้อผิดพลาด: ' +
+      err.message +
+      "</div>";
+    console.error(err);
+  }
+
+  // ==========================================
+  // ADMIN FUNCTIONS
+  // ==========================================
+  function handleUpload() {
+    const area = document.getElementById("pasteArea");
+    const btn = document.getElementById("btnUpload");
+    const status = document.getElementById("uploadStatus");
+    const data = area.value.trim();
+    if (!data) return alert("กรุณาวางข้อมูล");
+    const rows = data.split("\n").map((r) => r.split("\t"));
+    btn.disabled = true;
+    btn.innerHTML = "กำลังอัปโหลด...";
+    status.className = "alert alert-info";
+    status.classList.remove("d-none");
+    status.innerText = "กำลังประมวลผล...";
+    google.script.run
+      .withSuccessHandler((res) => {
+        btn.disabled = false;
+        btn.innerHTML = "อัปโหลดข้อมูล";
+        status.className = res.success
+          ? "alert alert-success"
+          : "alert alert-danger";
+        status.innerText = res.message;
+        if (res.success) area.value = "";
+      })
+      .importRawData(rows);
+  }
+
+  function handleProcessIPD() {
+    const btn = document.getElementById("btnProcessIPD");
+    const status = document.getElementById("processStatusIPD");
+    btn.disabled = true;
+    btn.innerHTML = "กำลังประมวลผล IPD...";
+    status.className = "alert alert-info";
+    status.classList.remove("d-none");
+    status.innerText = "กำลังคำนวณสรุป IPD...";
+    google.script.run
+      .withSuccessHandler((res) => {
+        btn.disabled = false;
+        btn.innerHTML =
+          '<i class="fas fa-play-circle me-2"></i> ประมวลผลข้อมูล IPD';
+        status.className = res.success
+          ? "alert alert-success"
+          : "alert alert-danger";
+        status.innerText = res.message;
+        if (res.success && currentView !== "admin") loadDashboardData();
+      })
+      .processIPDSummary();
+  }
+
+  function handleProcessOPD() {
+    const btn = document.getElementById("btnProcessOPD");
+    const status = document.getElementById("processStatusOPD");
+    btn.disabled = true;
+    btn.innerHTML = "กำลังประมวลผล OPD...";
+    status.className = "alert alert-info";
+    status.classList.remove("d-none");
+    status.innerText = "กำลังคำนวณสรุป OPD...";
+    google.script.run
+      .withSuccessHandler((res) => {
+        btn.disabled = false;
+        btn.innerHTML =
+          '<i class="fas fa-stethoscope me-2"></i> ประมวลผลข้อมูล OPD';
+        status.className = res.success
+          ? "alert alert-success"
+          : "alert alert-danger";
+        status.innerText = res.message;
+        if (res.success && currentView !== "admin") loadDashboardData();
+      })
+      .processOPDSummary();
+  }
+
+  function handleClearData() {
+    if (!confirm("ยืนยันการล้างข้อมูลดิบและ Summary ทั้งหมด?")) return;
+
+    const btn = document.getElementById("btnClearData");
+    const status = document.getElementById("clearStatus");
+
+    btn.disabled = true;
+    btn.innerHTML =
+      '<span class="spinner-border spinner-border-sm me-2"></span> กำลังล้างข้อมูล...';
+    status.className = "alert alert-warning";
+    status.classList.remove("d-none");
+    status.innerText = "กำลังลบข้อมูลออกจาก Google Sheets...";
+
+    google.script.run
+      .withSuccessHandler((res) => {
+        btn.disabled = false;
+        btn.innerHTML =
+          '<i class="fas fa-trash-alt me-2"></i> ล้างข้อมูลดิบ (RAW_IPD) ทั้งหมด';
+
+        status.className = res.success
+          ? "alert alert-success"
+          : "alert alert-danger";
+        status.innerText = res.message;
+
+        if (res.success && currentView !== "admin") loadDashboardData();
+
+        // ซ่อนข้อความหลังจาก 5 วินาที
+        setTimeout(() => {
+          status.classList.add("d-none");
+        }, 5000);
+      })
+      .clearRawData();
+  }
+
+  // ====== ICD RENDERING ======
+  function renderICDDashboard(res) {
+    populateFilters(res.filterOptions);
+    document.getElementById("last-update").innerText = "ข้อมูล ณ วันที่: " + (res.lastUpdate || "-");
+    
+    // อัปเดต KPI และกราฟแนวโน้มในหน้า ICD ด้วย
+    updateKPIs(res.kpi);
+    renderTrendChart("trendChart", res.trendChart);
+
+    renderGenericChart("icdChart1", res.chart1);
+    renderGenericChart("icdChart2", res.chart2);
+    renderGenericChart("icdChart3", res.chart3);
+    renderGenericChart("icdChart4", res.chart4);
+    
+    renderICDTable(res.table);
+  }
+
+  function renderICDTable(tableData) {
+    const thead = document.querySelector("#icdTable thead");
+    const tbody = document.getElementById("icdTableBody");
+    thead.innerHTML = "";
+    tbody.innerHTML = "";
+
+    if (!tableData || !tableData.rows.length) {
+      tbody.innerHTML = '<tr><td colspan="100%" class="text-center">ไม่พบข้อมูลตามเงื่อนไขที่เลือก</td></tr>';
+      return;
+    }
+
+    let headRow = "<tr>";
+    tableData.headers.forEach(h => headRow += `<th>${h}</th>`);
+    headRow += "</tr>";
+    thead.innerHTML = headRow;
+
+    let bodyHtml = "";
+    tableData.rows.forEach(row => {
+      let tr = "<tr>";
+      row.forEach((cell, i) => {
+        let type = tableData.types[i];
+        let formatted = cell;
+        let cls = "";
+        
+        if (type === "cur") formatted = formatCurrency(cell);
+        if (type === "num") formatted = formatNumber(cell);
+        if (type === "num2") formatted = Number(cell).toFixed(2);
+        if (type === "pct") {
+          formatted = cell; // ใช้ค่าที่ส่งมาจาก Server (มี % แล้ว) ได้เลย
+          let numVal = parseFloat(cell);
+          cls = numVal < 100 ? "text-danger fw-bold" : "text-success fw-bold";
+        }
+        if (i === 6) cls = cell < 0 ? "text-danger fw-bold" : "text-success fw-bold"; // Profit column
+
+        tr += `<td class="${cls}">${formatted}</td>`;
+      });
+      tr += "</tr>";
+      bodyHtml += tr;
+    });
+    tbody.innerHTML = bodyHtml;
+  }
+
+  function formatCurrency(val) {
+    return new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB' }).format(val);
+  }
+
+  function formatNumber(val) {
+    return new Intl.NumberFormat('th-TH').format(val);
+  }
+  // ==========================================
+  // FILE UPLOAD SYSTEM (NEW)
+  // ==========================================
+  let uploadedData = [];
+  const CHUNK_SIZE = 1000; // แบ่งส่งทีละ 1000 แถว
+
+  document.addEventListener("DOMContentLoaded", () => {
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+
+    if (dropZone) {
+      dropZone.onclick = () => fileInput.click();
+      
+      dropZone.ondragover = (e) => {
+        e.preventDefault();
+        dropZone.classList.add('dragover');
+      };
+      
+      dropZone.ondragleave = () => {
+        dropZone.classList.remove('dragover');
+      };
+      
+      dropZone.ondrop = (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('dragover');
+        if (e.dataTransfer.files.length) {
+          handleFile(e.dataTransfer.files[0]);
+        }
+      };
+    }
+
+    if (fileInput) {
+      fileInput.onchange = (e) => {
+        if (e.target.files.length) handleFile(e.target.files[0]);
+      };
+    }
+  });
+
+  function handleFile(file) {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const data = new Uint8Array(e.target.result);
+      const workbook = XLSX.read(data, { type: 'array' });
+      const firstSheetName = workbook.SheetNames[0];
+      const worksheet = workbook.Sheets[firstSheetName];
+      
+      // อ่านข้อมูลออกมาเป็น Array 2 มิติ
+      uploadedData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+      
+      // ตัดบรรทัดแรก (หัวตาราง) ออกเพื่อให้เหลือเฉพาะข้อมูลที่จะนำเข้า
+      if (uploadedData.length > 0) {
+        uploadedData.shift(); 
+      }
+      
+      if (uploadedData.length > 0) {
+        document.getElementById('fileName').innerText = file.name;
+        document.getElementById('fileSize').innerText = (file.size / 1024).toFixed(2) + ' KB';
+        document.getElementById('fileInfo').classList.remove('d-none');
+        document.getElementById('dropZone').classList.add('d-none');
+        document.getElementById('btnUpload').disabled = false;
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  function resetUpload() {
+    uploadedData = [];
+    document.getElementById('fileInput').value = '';
+    document.getElementById('fileInfo').classList.add('d-none');
+    document.getElementById('dropZone').classList.remove('d-none');
+    document.getElementById('btnUpload').disabled = true;
+    document.getElementById('uploadStatus').classList.add('d-none');
+    document.getElementById('uploadProgress').parentElement.classList.add('d-none');
+  }
+
+  async function handleFileUpload() {
+    if (uploadedData.length === 0) return;
+
+    const btn = document.getElementById('btnUpload');
+    const status = document.getElementById('uploadStatus');
+    const progressContainer = document.getElementById('uploadProgress').parentElement;
+    const progressBar = document.getElementById('uploadProgress');
+
+    btn.disabled = true;
+    status.className = 'alert alert-info mt-3';
+    status.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i> กำลังเตรียมข้อมูล...';
+    status.classList.remove('d-none');
+    progressContainer.classList.remove('d-none');
+
+    const totalRows = uploadedData.length;
+    let uploadedCount = 0;
+
+    try {
+      // วนลูปส่งข้อมูลทีละ Chunk
+      for (let i = 0; i < totalRows; i += CHUNK_SIZE) {
+        const chunk = uploadedData.slice(i, i + CHUNK_SIZE);
+        
+        await new Promise((resolve, reject) => {
+          google.script.run
+            .withSuccessHandler(resolve)
+            .withFailureHandler(reject)
+            .importIPDRawData(chunk, i === 0); // i === 0 คือการระบุว่าเป็นก้อนแรก (ถ้าอยากให้ล้างข้อมูลเก่าก่อนให้แก้ที่ Server)
+        });
+
+        uploadedCount += chunk.length;
+        const percent = Math.round((uploadedCount / totalRows) * 100);
+        progressBar.style.width = percent + '%';
+        status.innerHTML = `<i class="fas fa-spinner fa-spin me-2"></i> กำลังอัปโหลด... ${percent}% (${uploadedCount}/${totalRows} แถว)`;
+      }
+
+      // บันทึก Log รวบยอดเพียงครั้งเดียวเมื่ออัปโหลดครบทุกแถว
+      google.script.run.writeLog("Import IPD Raw Data (File)", "SUCCESS", `อัปโหลดไฟล์สำเร็จ รวม ${totalRows} แถว`, totalRows, 0);
+
+      status.className = 'alert alert-success mt-3';
+      status.innerHTML = '<i class="fas fa-check-circle me-2"></i> อัปโหลดข้อมูลสำเร็จทั้งหมด ' + totalRows + ' แถว';
+      btn.disabled = false;
+      
+      // ซ่อนหลอด Progress หลังจากสำเร็จ 2 วินาทีเพื่อให้ดูสะอาดตา
+      setTimeout(() => {
+        progressContainer.classList.add('d-none');
+        progressBar.style.width = '0%';
+      }, 2000);
+      
+    } catch (err) {
+      status.className = 'alert alert-danger mt-3';
+      status.innerHTML = '<i class="fas fa-exclamation-triangle me-2"></i> เกิดข้อผิดพลาด: ' + err.message;
+      btn.disabled = false;
+    }
+  }
+
+  function submitAdminPassword() {
+    const pw = document.getElementById('adminPasswordInput').value;
+    if (!pw) return;
+
+    google.script.run
+      .withSuccessHandler((res) => {
+        if (res.success) {
+          isAdminAuthenticated = true;
+          // ปิด Modal
+          const modalEl = document.getElementById('passwordModal');
+          const modal = bootstrap.Modal.getInstance(modalEl);
+          if (modal) modal.hide();
+          
+          switchDashboardView("admin");
+        } else {
+          document.getElementById('passwordError').classList.remove('d-none');
+        }
+      })
+      .verifyAdminPassword(pw);
+  }
+</script>

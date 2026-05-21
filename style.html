@@ -1,0 +1,231 @@
+<style>
+    @import url('https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&display=swap');
+
+    body {
+        font-family: 'Kanit', sans-serif;
+        background-color: #f4f6f9;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        height: 100vh;
+        overflow: hidden;
+    }
+
+    /* Sidebar */
+    .sidebar {
+        width: 260px;
+        min-width: 260px;
+        height: 100vh;
+        background-color: #1e2227; /* Slightly softer dark */
+        display: flex;
+        flex-direction: column;
+        transition: all 0.3s;
+        z-index: 1000;
+        position: relative;
+    }
+
+    .sidebar .nav-link {
+        font-size: 1rem;
+        padding: 14px 20px;
+        border-radius: 0;
+        transition: all 0.2s ease-in-out;
+        border-left: 4px solid transparent;
+    }
+
+    .sidebar .nav-link:hover {
+        background-color: rgba(255, 255, 255, 0.05);
+        border-left-color: rgba(13, 110, 253, 0.5);
+        color: #fff !important;
+        opacity: 1 !important;
+    }
+    
+    .sidebar .nav-link.active {
+        background-color: rgba(13, 110, 253, 0.15);
+        border-left-color: #0d6efd;
+        font-weight: 500;
+        color: #fff !important;
+        opacity: 1 !important;
+    }
+
+    /* Main Content */
+    .main-content {
+        flex: 1;
+        height: 100vh;
+        overflow-y: auto;
+        padding: 24px 32px;
+        background-color: #f4f7f6; /* Very soft grayish-cyan tint */
+    }
+
+    /* KPI Cards - Enterprise Reporting Style */
+    .kpi-card {
+        border: none !important;
+        border-radius: 10px !important;
+        background: #ffffff !important;
+        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08) !important;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+        padding: 1.25rem !important;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        min-height: 110px;
+    }
+
+    .kpi-card:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12) !important;
+    }
+
+    /* Vertical Accent Borders */
+    .card-fin-neutral { border-left: 5px solid #34495e !important; }    /* Navy */
+    .card-fin-positive { border-left: 5px solid #27ae60 !important; }   /* Emerald */
+    .card-fin-critical { border-left: 5px solid #c0392b !important; }   /* Crimson */
+    .card-fin-warning { border-left: 5px solid #d35400 !important; }    /* Darker Amber */
+    .card-fin-charcoal { border-left: 5px solid #444444 !important; }   /* Charcoal Grey */
+    .card-fin-ocean { border-left: 5px solid #1a237e !important; }      /* Deep Ocean Blue */
+    .card-fin-midnight { border-left: 5px solid #2c3e50 !important; }   /* Midnight Blue */
+
+    .kpi-label {
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 0.8px;
+        color: #7f8c8d; /* Muted Grey */
+        font-weight: 600;
+        margin-bottom: 8px;
+    }
+
+    .kpi-value {
+        font-size: 1.75rem;
+        font-weight: 700;
+        line-height: 1.2;
+    }
+
+    /* Value Colors by Card State */
+    .card-fin-neutral .kpi-value { color: #34495e !important; }
+    .card-fin-positive .kpi-value { color: #27ae60 !important; }
+    .card-fin-critical .kpi-value { color: #c0392b !important; }
+    .card-fin-warning .kpi-value { color: #d35400 !important; }
+    .card-fin-charcoal .kpi-value { color: #444444 !important; }
+    .card-fin-ocean .kpi-value { color: #1a237e !important; }
+    .card-fin-midnight .kpi-value { color: #2c3e50 !important; }
+
+    .kpi-icon {
+        position: absolute;
+        top: 15px;
+        right: 15px;
+        font-size: 1.25rem;
+        opacity: 0.12; /* ปรับให้จางลงตามคำแนะนำ */
+        color: inherit;
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+        background: transparent; 
+    }
+    ::-webkit-scrollbar-thumb {
+        background: #cbd5e1; 
+        border-radius: 10px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+        background: #94a3b8; 
+    }
+
+    /* Table Hover Enhancement */
+    .table-row-hover:hover td {
+        background-color: #f1f5f9 !important;
+        transition: background-color 0.2s;
+    }
+    
+    /* Layout Utilities */
+    .cursor-pointer {
+        cursor: pointer;
+    }
+
+    /* Loading Overlay */
+    #loading-overlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(255, 255, 255, 0.85);
+        backdrop-filter: blur(5px);
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        z-index: 9999;
+        display: none;
+    }
+
+    /* Mobile Responsive Styles */
+    @media (max-width: 991.98px) {
+        body {
+            position: relative;
+        }
+        .sidebar {
+            position: fixed;
+            left: -280px;
+            top: 0;
+            bottom: 0;
+            z-index: 1050; /* ให้สูงกว่า navbar/filter */
+            transition: 0.3s;
+            box-shadow: 5px 0 15px rgba(0,0,0,0.1);
+        }
+        .sidebar.show {
+            left: 0;
+        }
+        .main-content {
+            margin-left: 0;
+            padding-top: 70px; /* เพิ่มพื้นที่ด้านบนกันโดนทับ */
+            padding: 15px;
+        }
+        .navbar {
+            padding-top: 10px;
+            padding-bottom: 10px;
+        }
+        #filter-group {
+            justify-content: flex-end;
+        }
+        #filter-group .input-group {
+            width: 140px !important;
+        }
+    }
+
+    /* Sidebar Overlay for Mobile */
+    .sidebar-backdrop {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(0,0,0,0.5);
+        z-index: 999;
+        display: none;
+    }
+    .sidebar-backdrop.show {
+        display: block;
+    }
+
+    /* Upload Zone Styles */
+    .upload-zone {
+        border: 2px dashed #cbd5e1;
+        background: #f8fafc;
+        transition: all 0.2s ease;
+        cursor: pointer;
+    }
+    .upload-zone:hover, .upload-zone.dragover {
+        border-color: #3b82f6;
+        background: #eff6ff;
+        transform: scale(1.01);
+    }
+    .upload-zone i {
+        transition: transform 0.3s ease;
+    }
+    .upload-zone:hover i {
+        transform: translateY(-5px);
+    }
+</style>

@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <base target="_top">
+    <!-- Favicon -->
+    <link
+      rel="icon"
+      type="image/png"
+      href="https://cdn-icons-png.flaticon.com/512/3281/3281307.png"
+    />
+    
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <?!= include('style'); ?>
+</head>
+<body class="bg-light">
+    <div id="loading-overlay">
+        <div class="spinner-border text-primary" style="width: 3.5rem; height: 3.5rem;" role="status">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+        <p class="mt-3 text-muted fw-bold">กำลังโหลดและประมวลผลข้อมูล...</p>
+    </div>
+
+    <div class="sidebar-backdrop" onclick="toggleSidebar()"></div>
+
+    <!-- Sidebar -->
+    <div class="sidebar shadow" id="sidebar">
+        <div class="sidebar-header p-3 border-bottom border-secondary border-opacity-25">
+            <div class="logo d-flex align-items-center">
+                <i class="fas fa-hospital-alt text-primary fs-4 me-2"></i>
+                <div class="lh-1">
+                    <div class="fw-bold text-white" style="font-size: 0.9rem;">ระบบบัญชีการเงิน</div>
+                    <small class="text-white-50" style="font-size: 0.75rem;">โรงพยาบาลบุรีรัมย์</small>
+                </div>
+            </div>
+        </div>
+        
+        <div class="nav flex-column p-3">
+            <small class="text-uppercase text-white-50 fw-bold mb-3 mt-2" style="letter-spacing: 1px; font-size: 0.7rem;">Inpatient (IPD)</small>
+            <a href="javascript:void(0)" class="nav-link active" onclick="switchDashboardView('overview')" id="menu-overview"><i class="fas fa-th-large me-2"></i> ภาพรวมการเงิน IPD</a>
+            <a href="javascript:void(0)" class="nav-link text-white opacity-75" onclick="switchDashboardView('group')" id="menu-group"><i class="fas fa-users-viewfinder me-2"></i> วิเคราะห์ตามกลุ่มงาน</a>
+            <a href="javascript:void(0)" class="nav-link text-white opacity-75" onclick="switchDashboardView('ward')" id="menu-ward"><i class="fas fa-bed me-2"></i> วิเคราะห์ตามวอร์ด</a>
+            <a href="javascript:void(0)" class="nav-link text-white opacity-75" onclick="switchDashboardView('right')" id="menu-right"><i class="fas fa-id-card me-2"></i> วิเคราะห์ตามสิทธิ</a>
+            <a href="javascript:void(0)" class="nav-link text-white opacity-75" onclick="switchDashboardView('icd')" id="menu-icd"><i class="fas fa-stethoscope me-2"></i> วิเคราะห์รหัสโรค (ICD)</a>
+            
+            <hr class="border-secondary opacity-25 my-4">
+            
+            <small class="text-uppercase text-white-50 fw-bold mb-3" style="letter-spacing: 1px; font-size: 0.7rem;">Outpatient (OPD)</small>
+            <a href="javascript:void(0)" class="nav-link text-white opacity-75 disabled" title="Coming Soon"><i class="fas fa-stethoscope me-2"></i> ภาพรวมการเงิน OPD</a>
+            <a href="javascript:void(0)" class="nav-link text-white opacity-75 disabled"><i class="fas fa-user-md me-2"></i> วิเคราะห์ตามคลินิก</a>
+            
+            <hr class="border-secondary opacity-25 my-4">
+            
+            <small class="text-uppercase text-white-50 fw-bold mb-3" style="letter-spacing: 1px; font-size: 0.7rem;">System Management</small>
+            <a href="javascript:void(0)" class="nav-link text-white opacity-75" onclick="switchDashboardView('admin')" id="menu-admin">
+                <i class="fas fa-user-shield me-2"></i> จัดการข้อมูล (Admin)
+            </a>
+        </div>
+    </div>
+
+    <!-- Main Content -->
+    <div class="main-content">
+        <!-- Top Navigation -->
+        <nav class="navbar navbar-expand navbar-light bg-white shadow-sm mb-4 sticky-top">
+            <div class="container-fluid px-3 px-md-4">
+                <button class="btn btn-light d-lg-none me-2" onclick="toggleSidebar()">
+                    <i class="fas fa-bars"></i>
+                </button>
+                <div class="d-flex flex-column align-items-start">
+                    <h5 class="navbar-brand mb-0 fw-bold text-dark" id="page-title">ภาพรวมการเงิน IPD</h5>
+                    <small id="last-update" class="text-muted" style="font-size: 0.7rem;">ข้อมูล ณ วันที่: -</small>
+                </div>
+                
+                <div id="filter-group" class="ms-auto d-flex align-items-center">
+                    <div class="input-group input-group-sm me-2" style="width: 200px;">
+                        <span class="input-group-text bg-light border-0"><i class="fas fa-calendar-alt text-primary"></i></span>
+                        <select id="filterYear" class="form-select border-0 bg-light" onchange="loadDashboardData()">
+                            <option value="">ทุกปีงบประมาณ</option>
+                        </select>
+                    </div>
+                    <div class="input-group input-group-sm me-2" style="width: 180px;">
+                        <span class="input-group-text bg-light border-0"><i class="fas fa-calendar-day text-primary"></i></span>
+                        <select id="filterMonth" class="form-select border-0 bg-light" onchange="loadDashboardData()">
+                            <option value="">ทุกเดือน</option>
+                        </select>
+                    </div>
+                    <button class="btn btn-primary btn-sm rounded-circle p-2 ms-2" onclick="loadDashboardData()" title="รีเฟรชข้อมูล">
+                        <i class="fas fa-sync-alt"></i>
+                    </button>
+                </div>
+            </div>
+        </nav>
+
+        <!-- Old Loading (Removed) -->
+
+        <!-- IPD Dashboard Content -->
+        <div id="dashboard-content" style="display: none;">
+            
+            <!-- KPI Cards Row 1 -->
+            <div class="row g-3 mb-4">
+                <div class="col-md-3">
+                    <div class="card kpi-card card-fin-charcoal">
+                        <div class="kpi-label">จำนวนเคส IPD</div>
+                        <div class="kpi-value" id="kpi-cases">0</div>
+                        <i class="fas fa-users kpi-icon"></i>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card kpi-card card-fin-midnight">
+                        <div class="kpi-label">ค่าใช้จ่ายรวม (บาท)</div>
+                        <div class="kpi-value" id="kpi-expense">0</div>
+                        <i class="fas fa-file-invoice-dollar kpi-icon"></i>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card kpi-card card-fin-positive">
+                        <div class="kpi-label">รายรับรวม (บาท)</div>
+                        <div class="kpi-value" id="kpi-revenue">0</div>
+                        <i class="fas fa-coins kpi-icon"></i>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card kpi-card card-fin-positive">
+                        <div class="kpi-label">เงินชดเชย (บาท)</div>
+                        <div class="kpi-value" id="kpi-comp">0</div>
+                        <i class="fas fa-hand-holding-usd kpi-icon"></i>
+                    </div>
+                </div>
+            </div>
+
+            <!-- KPI Cards Row 2 -->
+            <div class="row g-3 mb-4">
+                <div class="col-md-3">
+                    <div class="card kpi-card card-fin-warning">
+                        <div class="kpi-label">ผู้ป่วยชำระเอง (บาท)</div>
+                        <div class="kpi-value" id="kpi-self">0</div>
+                        <i class="fas fa-wallet kpi-icon"></i>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card kpi-card card-fin-critical">
+                        <div class="kpi-label">ส่วนต่างค้างชดเชย (บาท)</div>
+                        <div class="kpi-value" id="kpi-gap">0</div>
+                        <i class="fas fa-balance-scale kpi-icon"></i>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card kpi-card card-fin-ocean">
+                        <div class="kpi-label">ADJRW รวม</div>
+                        <div class="kpi-value" id="kpi-adj-sum">0</div>
+                        <i class="fas fa-weight kpi-icon"></i>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card kpi-card card-fin-ocean">
+                        <div class="kpi-label">ADJRW เฉลี่ยต่อเคส</div>
+                        <div class="kpi-value" id="kpi-adj-avg">0</div>
+                        <i class="fas fa-divide kpi-icon"></i>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Main Charts Row -->
+            <div class="row g-3 mb-4">
+                <div class="col-lg-8">
+                    <div class="card shadow-sm border-0 h-100">
+                        <div class="card-body">
+                            <h6 class="card-title text-dark fw-bold mb-4" id="chart1-title"><i class="fas fa-chart-bar me-2 text-danger"></i> กำลังโหลดกราฟ...</h6>
+                            <div style="height: 350px;">
+                                <canvas id="chart1"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-4">
+                    <div class="card shadow-sm border-0 h-100">
+                        <div class="card-body">
+                            <h6 class="card-title text-dark fw-bold mb-4" id="chart2-title"><i class="fas fa-chart-pie me-2 text-info"></i> กำลังโหลดกราฟ...</h6>
+                            <div style="height: 350px;">
+                                <canvas id="chart2"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Secondary Charts Row -->
+            <div class="row g-3 mb-4">
+                <div class="col-lg-6">
+                    <div class="card shadow-sm border-0 h-100">
+                        <div class="card-body">
+                            <h6 class="card-title text-dark fw-bold mb-4" id="chart3-title"><i class="fas fa-sort-amount-up me-2 text-danger"></i> กำลังโหลดกราฟ...</h6>
+                            <div style="height: 300px;">
+                                <canvas id="chart3"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="card shadow-sm border-0 h-100">
+                        <div class="card-body">
+                            <h6 class="card-title text-dark fw-bold mb-4" id="chart4-title"><i class="fas fa-layer-group me-2 text-success"></i> กำลังโหลดกราฟ...</h6>
+                            <div style="height: 300px;">
+                                <canvas id="chart4"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Trend Chart Row (At Bottom) -->
+            <div class="row g-3 mb-4">
+                <div class="col-12">
+                    <div class="card shadow-sm border-0">
+                        <div class="card-body">
+                            <h6 class="card-title text-dark fw-bold mb-4" id="trendChart-title"><i class="fas fa-chart-line me-2 text-primary"></i> กราฟแนวโน้มประจำปีงบ</h6>
+                            <div style="height: 350px;">
+                                <canvas id="trendChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ADJRW AVG Chart Row -->
+            <div class="row g-3 mb-4">
+                <div class="col-12">
+                    <div class="card shadow-sm border-0">
+                        <div class="card-body">
+                            <h6 class="card-title text-dark fw-bold mb-4" id="chart-adj-avg-title"><i class="fas fa-divide me-2 text-primary"></i> ADJRW เฉลี่ยต่อเคส</h6>
+                            <div style="height: 350px;">
+                                <canvas id="chart-adj-avg"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Data Table (Drilldown) -->
+            <div class="card shadow-sm border-0 mb-4">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center mb-3 border-bottom pb-2">
+                        <h6 class="card-title text-dark fw-bold m-0" id="table-title"><i class="fas fa-table me-2 text-info"></i> รายละเอียดข้อมูล (Drilldown)</h6>
+                        <div id="drilldown-breadcrumb" class="small fw-bold text-primary cursor-pointer"></div>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle" id="dataTable">
+                            <thead class="table-light">
+                                <tr id="table-header"></tr>
+                            </thead>
+                            <tbody id="table-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- ICD Dashboard Content -->
+        <div id="icd-view" style="display: none;">
+            <div class="row g-3 mb-4">
+                <div class="col-lg-6">
+                    <div class="card shadow-sm border-0 h-100">
+                        <div class="card-body">
+                            <h6 class="card-title text-dark fw-bold mb-4" id="icdChart1-title"></h6>
+                            <div style="height: 300px;"><canvas id="icdChart1"></canvas></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="card shadow-sm border-0 h-100">
+                        <div class="card-body">
+                            <h6 class="card-title text-dark fw-bold mb-4" id="icdChart2-title"></h6>
+                            <div style="height: 300px;"><canvas id="icdChart2"></canvas></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="row g-3 mb-4">
+                <div class="col-lg-6">
+                    <div class="card shadow-sm border-0 h-100">
+                        <div class="card-body">
+                            <h6 class="card-title text-dark fw-bold mb-4" id="icdChart3-title"></h6>
+                            <div style="height: 300px;"><canvas id="icdChart3"></canvas></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="card shadow-sm border-0 h-100">
+                        <div class="card-body">
+                            <h6 class="card-title text-dark fw-bold mb-4" id="icdChart4-title"></h6>
+                            <div style="height: 300px;"><canvas id="icdChart4"></canvas></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="card shadow-sm border-0 mb-4">
+                <div class="card-body">
+                    <h6 class="card-title text-dark fw-bold mb-3"><i class="fas fa-table me-2 text-info"></i> ตารางวิเคราะห์รหัสโรค (ICD)</h6>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle" id="icdTable">
+                            <thead class="table-light"></thead>
+                            <tbody id="icdTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Admin View -->
+        <div id="admin-view" style="display: none;">
+            <div class="container-fluid">
+                <div class="row g-4">
+                    <div class="col-lg-8">
+                        <div class="card shadow-sm border-0 mb-4">
+                            <div class="card-header bg-white py-3">
+                                <h5 class="mb-0 fw-bold text-dark"><i class="fas fa-cloud-upload-alt text-primary me-2"></i> นำเข้าข้อมูล DischargeDate (RAW_IPD)</h5>
+                            </div>
+                            <div class="card-body p-4">
+                                <div id="dropZone" class="upload-zone mb-3 text-center p-5 border-2 border-dashed rounded-3 cursor-pointer">
+                                    <i class="fas fa-file-excel fa-3x text-success mb-3"></i>
+                                    <h6 class="fw-bold">ลากไฟล์ Excel (.xlsx, .csv) มาวางที่นี่</h6>
+                                    <p class="text-muted small">หรือคลิกเพื่อเลือกไฟล์จากเครื่องคอมพิวเตอร์</p>
+                                    <input type="file" id="fileInput" class="d-none" accept=".xlsx, .xls, .csv">
+                                </div>
+                                <div id="fileInfo" class="d-none alert alert-light border mb-3">
+                                    <div class="d-flex align-items-center">
+                                        <i class="fas fa-file-alt text-primary me-3 fs-4"></i>
+                                        <div class="flex-grow-1">
+                                            <div id="fileName" class="fw-bold text-dark">filename.xlsx</div>
+                                            <small id="fileSize" class="text-muted">0 KB</small>
+                                        </div>
+                                        <button class="btn btn-sm btn-outline-danger border-0" onclick="resetUpload()">
+                                            <i class="fas fa-times"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="progress d-none mb-3" style="height: 10px;">
+                                    <div id="uploadProgress" class="progress-bar progress-bar-striped progress-bar-animated bg-success" role="progressbar" style="width: 0%"></div>
+                                </div>
+                                <div class="d-flex justify-content-end gap-2">
+                                    <button id="btnUpload" class="btn btn-primary px-4 fw-bold" onclick="handleFileUpload()" disabled>
+                                        <i class="fas fa-cloud-upload-alt me-2"></i> อัปโหลดและบันทึกข้อมูล
+                                    </button>
+                                </div>
+                                <div id="uploadStatus" class="alert d-none mt-3"></div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="col-lg-4">
+                        <div class="card shadow-sm border-0 mb-4">
+                            <div class="card-header bg-white py-3">
+                                <h5 class="mb-0 fw-bold text-dark"><i class="fas fa-cogs text-success me-2"></i> ระบบประมวลผล</h5>
+                            </div>
+                            <div class="card-body">
+                                <div id="processStatusIPD" class="alert d-none mb-3"></div>
+                                <button id="btnProcessIPD" class="btn btn-success w-100 py-3 mb-3 fw-bold shadow-sm" onclick="handleProcessIPD()">
+                                    <i class="fas fa-play-circle me-2"></i> ประมวลผลข้อมูล IPD
+                                </button>
+                                
+                                <div id="processStatusOPD" class="alert d-none mb-3"></div>
+                                <button id="btnProcessOPD" class="btn btn-outline-success w-100 py-3 mb-3 fw-bold" onclick="handleProcessOPD()">
+                                    <i class="fas fa-stethoscope me-2"></i> ประมวลผลข้อมูล OPD
+                                </button>
+                                <hr>
+                                <div id="clearStatus" class="alert d-none mb-3"></div>
+                                <button id="btnClearData" class="btn btn-danger w-100 mb-2 btn-sm" onclick="handleClearData()">
+                                    <i class="fas fa-trash-alt me-2"></i> ล้างข้อมูลดิบ (RAW_IPD) ทั้งหมด
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Admin Password Modal -->
+    <div class="modal fade" id="passwordModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header border-0 pb-0">
+                    <h6 class="modal-title fw-bold"><i class="fas fa-lock me-2 text-primary"></i> ยืนยันตัวตน</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label small text-muted">กรุณาใส่รหัสผ่านผู้ดูแลระบบ</label>
+                        <input type="password" id="adminPasswordInput" class="form-control" placeholder="••••••••">
+                    </div>
+                    <button class="btn btn-primary w-100 fw-bold" onclick="submitAdminPassword()">เข้าสู่ระบบ</button>
+                    <div id="passwordError" class="text-danger small mt-2 d-none text-center">รหัสผ่านไม่ถูกต้อง</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <?!= include('script'); ?>
+</body>
+</html>
